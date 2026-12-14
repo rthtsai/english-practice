@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>英文發音練習</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1c1e21;--sub:#6b7280;--pri:#2563eb;--bd:#e5e7eb;--bad:#dc2626;--ok:#16a34a}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1114;--card:#1a1d22;--fg:#eceef1;--sub:#9aa3af;--bd:#2a2f37}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 -apple-system,"PingFang TC",sans-serif;background:var(--bg);color:var(--fg);padding:12px;max-width:640px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin:10px 0}
+.tabs{display:flex;gap:8px}.tabs button{flex:1}
+button,select,input{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}
+button.on,button.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+#rec{width:100%;padding:22px;font-size:20px;border-radius:16px;background:var(--pri);color:#fff;border:0}
+#rec.live{background:var(--bad)}
+.cue{font-size:20px;font-weight:600;margin:8px 0}.sub{color:var(--sub);font-size:14px}
+.bar{display:flex;align-items:center;gap:8px;margin:6px 0}.bar span:first-child{width:96px;font-size:14px}
+.bar i{flex:1;height:10px;background:var(--bd);border-radius:6px;overflow:hidden}.bar b{display:block;height:100%}
+.bar span:last-child{width:30px;text-align:right;font-weight:600}
+.err{border-left:3px solid var(--bad);padding-left:10px;margin:8px 0}.hide{display:none}
+.big{font-size:44px;font-weight:700}
+</style></head><body>
+<h2 style="margin:4px 0">英文發音練習</h2>
+<div id="gate" class="card hide"><p>請輸入通行碼</p><input id="pw" type="password" autocomplete="off"> <button class="pri" onclick="savePw()">確定</button></div>
+<div id="app" class="hide">
+<div class="tabs"><button id="t1" class="on" onclick="tab(1)">練習</button><button id="t2" onclick="tab(2)">進步</button></div>
+<div id="p1">
+ <div class="card"><select id="kind" onchange="pick(0)"><option value="past">過去式 7 句</option><option value="v">V 音 12 字</option><option value="intro">30 秒自我介紹</option></select>
+ <div id="cue" class="cue"></div><div id="hint" class="sub"></div>
+ <p><button onclick="pick(-1)">上一題</button> <button onclick="pick(1)">下一題</button></p></div>
+ <button id="rec" onclick="toggle()">開始錄音</button>
+ <div id="status" class="sub" style="text-align:center;margin:8px"></div>
+ <div id="result"></div>
+</div>
+<div id="p2" class="hide"><div class="card"><div id="trend"></div></div><div id="hist"></div></div>
+</div>
+<script>
+const API="https://ybzgijbacnsegmtfubmf.supabase.co/functions/v1/english-score";
+const DR={
+ past:[["我昨天去了學校開會","I went to school for a meeting yesterday."],["上週我們完成了報告","We finished the report last week."],["他早上看了一部影片","He watched a video this morning."],["我去年到過日本旅行","I traveled to Japan last year."],["她昨晚給了我一份禮物","She gave me a gift last night."],["我們三天前訪問了那間公司","We visited that company three days ago."],["我上個月投了他一票","I voted for him last month."]],
+ v:["very","video","travel","voice","visit","seven","every","give","have","of","vote","view"].map(w=>["請清楚唸出單字："+w,w]),
+ intro:[["用英文自我介紹，約 30 秒（姓名、工作、研究、興趣）",""]]};
+const DN={past:"過去式",v:"V 音",intro:"自我介紹"};
+const DIM={past_tense:"過去式",grammar_other:"文法",v_sound:"V 音",th_sound:"TH 音",final_consonants:"字尾子音",fluency:"流暢度",intelligibility:"可懂度"};
+let idx=0,mr=null,chunks=[],t0=0;
+const $=id=>document.getElementById(id);
+const pw=()=>localStorage.getItem("ep_pass");
+function savePw(){localStorage.setItem("ep_pass",$("pw").value.trim());init()}
+function init(){if(!pw()){$("gate").classList.remove("hide");$("app").classList.add("hide");return}
+ $("gate").classList.add("hide");$("app").classList.remove("hide");pick(0)}
+function tab(n){$("p1").classList.toggle("hide",n!=1);$("p2").classList.toggle("hide",n!=2);$("t1").className=n==1?"on":"";$("t2").className=n==2?"on":"";if(n==2)hist()}
+function pick(d){const L=DR[$("kind").value];idx=d==0?0:(idx+d+L.length)%L.length;$("cue").textContent=L[idx][0];$("hint").textContent=$("kind").value=="intro"?"錄音約 30 秒後按停止":"說出對應的英文句子（念完按停止）"}
+async function toggle(){
+ if(mr&&mr.state=="recording"){mr.stop();return}
+ try{const s=await navigator.mediaDevices.getUserMedia({audio:true});
+  const mt=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":(MediaRecorder.isTypeSupported("audio/mp4")?"audio/mp4":"");
+  mr=new MediaRecorder(s,mt?{mimeType:mt}:{});chunks=[];
+  mr.ondataavailable=e=>chunks.push(e.data);
+  mr.onstop=()=>{s.getTracks().forEach(t=>t.stop());$("rec").classList.remove("live");$("rec").textContent="開始錄音";send(new Blob(chunks,{type:mr.mimeType||"audio/webm"}))};
+  mr.start();t0=Date.now();$("rec").classList.add("live");$("rec").textContent="停止並評分";$("status").textContent="錄音中…"}
+ catch(e){$("status").textContent="無法使用麥克風："+e.message}}
+async function send(b){
+ if(Date.now()-t0<1500){$("status").textContent="太短了，再錄一次";return}
+ $("status").textContent="評分中，約 10–30 秒…";$("result").innerHTML="";
+ const fd=new FormData();const ext=b.type.includes("mp4")?"m4a":"webm";
+ fd.append("audio",b,"clip."+ext);fd.append("drill",DN[$("kind").value]);fd.append("target",DR[$("kind").value][idx][1]||DR[$("kind").value][idx][0]);
+ try{const r=await fetch(API,{method:"POST",headers:{"x-pass":pw()},body:fd});const d=await r.json();
+  if(r.status==401){localStorage.removeItem("ep_pass");init();return}
+  if(!r.ok){$("status").textContent="失敗："+(d.error||r.status);return}
+  $("status").textContent="";$("result").innerHTML=render(d)}
+ catch(e){$("status").textContent="連線失敗："+e.message}}
+const col=v=>v>=80?"var(--ok)":v>=60?"#d97706":"var(--bad)";
+function esc(s){return String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function render(d){
+ let h=`<div class="card"><div class="sub">總分</div><div class="big" style="color:${col(d.overall)}">${d.overall}</div>`;
+ for(const k in DIM){const v=d.scores?.[k]??0;h+=`<div class="bar"><span>${DIM[k]}</span><i><b style="width:${v}%;background:${col(v)}"></b></i><span>${v}</span></div>`}
+ h+=`</div><div class="card"><div class="sub">你說的</div>${esc(d.transcript)}</div>`;
+ if(d.errors?.length){h+=`<div class="card"><b>要改的地方</b>`+d.errors.map(e=>`<div class="err"><s>${esc(e.said)}</s> → <b>${esc(e.correct)}</b><div class="sub">${esc(e.fix_zh)}</div></div>`).join("")+`</div>`}
+ return h+`<div class="card">${esc(d.summary_zh)}</div>`}
+async function hist(){
+ $("hist").innerHTML="載入中…";
+ try{const r=await fetch(API,{headers:{"x-pass":pw()}});const d=await r.json();const rows=d.rows||[];
+  if(!rows.length){$("trend").textContent="還沒有紀錄";$("hist").innerHTML="";return}
+  const asc=[...rows].reverse(),W=300,H=90,n=asc.length;
+  const pts=asc.map((x,i)=>[n==1?W/2:i*(W-20)/(n-1)+10,H-8-(x.overall/100)*(H-16)]);
+  $("trend").innerHTML=`<b>總分趨勢（近 ${n} 次）</b><svg viewBox="0 0 ${W} ${H}" width="100%"><polyline fill="none" stroke="#2563eb" stroke-width="2" points="${pts.map(p=>p.join(",")).join(" ")}"/>${pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#2563eb"/>`).join("")}</svg>`;
+  $("hist").innerHTML=rows.map(x=>`<div class="card"><div class="sub">${new Date(x.created_at).toLocaleString("zh-TW")}・${esc(x.drill)}</div><b style="color:${col(x.overall)}">${x.overall}</b>　${esc(x.transcript).slice(0,80)}<div class="sub">${esc(x.summary_zh)}</div></div>`).join("")}
+ catch(e){$("hist").textContent="載入失敗："+e.message}}
+init();
+</script></body></html>
